@@ -1,0 +1,46 @@
+digraph G {
+  rankdir=LR; fontname="Helvetica"; nodesep=0.45; ranksep=0.7; compound=true;
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, margin="0.15,0.08"];
+  edge [fontname="Helvetica", fontsize=9, color="#555555"];
+
+  api [label="Twelve Data\nREST API\n(daily prices, JSON)", fillcolor="#FDE9C9"];
+
+  subgraph cluster_ing { label="Ingestion (Python)"; style="rounded,filled"; fillcolor="#EAF2FB"; color="#9DB8D9";
+    provider [label="provider.py\nbuild request, validate payload", fillcolor="white"];
+    client   [label="api_client.py\nretry + backoff, hides API key", fillcolor="white"];
+    extract  [label="extract.py\nincremental start date\n(watermark - 5 days)", fillcolor="white"];
+  }
+
+  subgraph cluster_tr { label="Transformation (Pandas)"; style="rounded,filled"; fillcolor="#EAF6EA"; color="#9CC79C";
+    clean   [label="clean.py\ntypes, UTC, duplicates,\nmissing values, rejects", fillcolor="white"];
+    metrics [label="metrics.py\nreturns, 7/30-day averages,\nvolatility, volume stats", fillcolor="white"];
+  }
+
+  subgraph cluster_db { label="PostgreSQL (Docker)"; style="rounded,filled"; fillcolor="#F4EAF8"; color="#C3A4D1";
+    raw   [label="raw.api_responses\n(untouched JSON)", fillcolor="white"];
+    fact  [label="analytics.fact_daily_price\nanalytics.dim_symbol", fillcolor="white"];
+    ops   [label="ops.pipeline_run_log\nops.rejected_rows\nops.data_quality_results", fillcolor="white"];
+  }
+
+  subgraph cluster_out { label="Outputs"; style="rounded,filled"; fillcolor="#FFF7D6"; color="#D9C66B";
+    sql    [label="analytics_queries.sql\nwindow functions + CTEs", fillcolor="white"];
+    charts [label="plot_timeseries.py\ntime-series charts", fillcolor="white"];
+    report [label="data_quality_report.md", fillcolor="white"];
+  }
+
+  airflow [label="Apache Airflow DAG\ndaily, weekdays 23:30 UTC\n1 task per ticker, 3 retries", fillcolor="#FBE3E3", shape=box];
+
+  api -> client [label="HTTP GET"];
+  client -> provider;
+  provider -> raw [label="save_raw()"];
+  provider -> clean [label="values (text)"];
+  clean -> metrics;
+  clean -> ops [label="rejected rows,\nquality checks", style=dashed];
+  metrics -> fact [label="upsert_prices()\nON CONFLICT"];
+  fact -> extract [label="latest date", style=dashed, constraint=false];
+  extract -> provider [style=dashed, constraint=false];
+  fact -> metrics [label="get_recent_prices()\n(history for windows)", style=dashed, constraint=false];
+  fact -> sql; fact -> charts; ops -> report; fact -> report;
+  airflow -> client [style=dotted, label="schedules + retries", color="#C0392B", constraint=false];
+  airflow -> ops [style=dotted, label="logs runs", color="#C0392B", constraint=false];
+}
