@@ -35,14 +35,19 @@ def _database_available() -> bool:
 needs_db = pytest.mark.skipif(not _database_available(), reason="Postgres is not running")
 
 
+def close_for(day_index: int) -> float:
+    """A close price that changes from day to day, so metric checks are meaningful."""
+    return round(100 + day_index * 0.5 + (day_index * 7) % 5, 2)
+
+
 def fake_payload(first_day: str, days: int) -> dict:
     """A response shaped like Twelve Data's: newest row first, every value text."""
-    dates = pd.bdate_range(first_day, periods=days)[::-1]
+    dates = pd.bdate_range(first_day, periods=days)
     values = [
-        {"datetime": d.strftime("%Y-%m-%d"), "open": "100.0", "high": "102.0",
-         "low": "98.0", "close": "101.0", "volume": "5000"}
-        for d in dates
-    ]
+        {"datetime": d.strftime("%Y-%m-%d"), "open": "100.0", "high": "200.0",
+         "low": "50.0", "close": str(close_for(i)), "volume": str(5000 + i)}
+        for i, d in enumerate(dates)
+    ][::-1]
     return {"meta": {"symbol": SYMBOL}, "values": values, "status": "ok"}
 
 
@@ -77,6 +82,8 @@ def clean_database():
                     "(SELECT symbol_id FROM analytics.dim_symbol WHERE symbol = %s)", (SYMBOL,))
         cur.execute("DELETE FROM analytics.dim_symbol WHERE symbol = %s", (SYMBOL,))
         cur.execute("DELETE FROM raw.api_responses WHERE symbol = %s", (SYMBOL,))
+        cur.execute("DELETE FROM ops.rejected_rows WHERE symbol = %s", (SYMBOL,))
+        cur.execute("DELETE FROM ops.data_quality_results WHERE symbol = %s", (SYMBOL,))
 
 
 def stored_rows() -> int:
@@ -127,17 +134,87 @@ def test_identical_raw_response_is_stored_once(clean_database):
         assert cur.fetchone()[0] >= 1
 
 
-def test_quick_clean_converts_types_and_drops_bad_rows():
-    values = [
-        {"datetime": "2026-10-23", "open": "10", "high": "12", "low": "9", "close": "11", "volume": "100"},
-        {"datetime": "2026-10-23", "open": "10", "high": "12", "low": "9", "close": "11", "volume": "100"},  # duplicate
-        {"datetime": "2026-10-22", "open": "10", "high": "8", "low": "9", "close": "11", "volume": "100"},   # high < low
-        {"datetime": "2026-10-21", "open": "10", "high": "12", "low": "9", "close": "oops", "volume": "100"},  # bad close
-        {"datetime": "2026-10-20", "open": "10", "high": "12", "low": "9", "close": "0", "volume": "100"},   # close 0
-        {"datetime": "2026-10-19", "open": "10", "high": "12", "low": "9", "close": "11", "volume": "-5"},   # negative volume
-    ]
-    df = runner.quick_clean("AAPL", values)
-    assert len(df) == 1
-    assert df.loc[0, "close"] == 11.0
-    assert str(df["ts_utc"].dt.tz) == "UTC"
-    assert list(df.columns) == ["symbol", "trade_date", "ts_utc", "open", "high", "low", "close", "volume"]
+def stored_metrics() -> pd.DataFrame:
+    with transaction() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT f.trade_date, f.close, f.daily_return, f.ma_7, f.ma_30, f.volatility_30d "
+            "FROM analytics.fact_daily_price f JOIN analytics.dim_symbol d USING (symbol_id) "
+            "WHERE d.symbol = %s ORDER BY f.trade_date", (SYMBOL,))
+        df = pd.DataFrame(cur.fetchall(), columns=["trade_date", "close", "daily_return", "ma_7", "ma_30", "volatility_30d"])
+    return df.astype({"close": float, "daily_return": float, "ma_7": float, "ma_30": float, "volatility_30d": float})
+
+
+def expected_metrics(days: int) -> pd.DataFrame:
+    """Metrics worked out with plain pandas, independently of transform/metrics.py."""
+    close = pd.Series([close_for(i) for i in range(days)], dtype=float)
+    returns = close / close.shift(1) - 1
+    return pd.DataFrame({"daily_return": returns, "ma_7": close.rolling(7).mean(),
+                         "ma_30": close.rolling(30).mean(), "volatility_30d": returns.rolling(30).std()})
+
+
+@needs_db
+def test_metrics_are_stored_correctly_after_the_first_run(clean_database):
+    runner.run_ticker(SYMBOL, fetch=make_fetch(all_days=45))
+    stored, expected = stored_metrics(), expected_metrics(45)
+    for column in ["daily_return", "ma_7", "ma_30", "volatility_30d"]:
+        pd.testing.assert_series_equal(stored[column], expected[column], check_names=False,
+                                       check_exact=False, atol=1e-5)
+    assert stored["ma_7"].iloc[:6].isna().all()  # not enough history yet: left empty
+
+
+@needs_db
+def test_metrics_after_an_incremental_run_equal_a_full_calculation(clean_database):
+    runner.run_ticker(SYMBOL, fetch=make_fetch(all_days=40))
+    runner.run_ticker(SYMBOL, fetch=make_fetch(all_days=48))   # 8 new days arrive
+    stored, expected = stored_metrics(), expected_metrics(48)
+    assert len(stored) == 48
+    for column in ["daily_return", "ma_7", "ma_30", "volatility_30d"]:
+        pd.testing.assert_series_equal(stored[column], expected[column], check_names=False,
+                                       check_exact=False, atol=1e-5)
+
+
+@needs_db
+def test_full_flag_reloads_everything_and_fills_missing_metrics(clean_database):
+    runner.run_ticker(SYMBOL, fetch=make_fetch(all_days=40))
+    with transaction() as conn, conn.cursor() as cur:   # pretend the rows were stored before metrics existed
+        cur.execute("UPDATE analytics.fact_daily_price SET ma_7 = NULL, ma_30 = NULL, daily_return = NULL, "
+                    "volatility_30d = NULL WHERE symbol_id IN (SELECT symbol_id FROM analytics.dim_symbol WHERE symbol = %s)",
+                    (SYMBOL,))
+    fetch = make_fetch(all_days=40)
+    summary = runner.run_ticker(SYMBOL, fetch=fetch, full=True)
+    assert fetch.calls == [None]                          # asked for the full history despite a stored watermark
+    assert (summary["inserted"], summary["updated"]) == (0, 40)
+    stored, expected = stored_metrics(), expected_metrics(40)
+    pd.testing.assert_series_equal(stored["ma_30"], expected["ma_30"], check_names=False,
+                                   check_exact=False, atol=1e-5)
+
+
+@needs_db
+def test_rejected_rows_and_quality_results_are_stored(clean_database):
+    def fetch_with_bad_rows(symbol, start_date=None):
+        record = make_fetch(all_days=10)(symbol, start_date)
+        values = record["payload"]["values"]
+        values.append({"datetime": "2026-09-02", "open": "1", "high": "2", "low": "1", "close": "oops", "volume": "5"})
+        values.append(dict(values[0]))  # duplicate of the newest day
+        return record
+
+    summary = runner.run_ticker(SYMBOL, fetch=fetch_with_bad_rows)
+    assert summary["rows_rejected"] == 2
+    assert summary["inserted"] == 10
+    with transaction() as conn, conn.cursor() as cur:
+        cur.execute("SELECT reason FROM ops.rejected_rows WHERE symbol = %s ORDER BY reason", (SYMBOL,))
+        assert [r[0] for r in cur.fetchall()] == ["duplicate date", "missing or non-numeric close"]
+        cur.execute("SELECT status, metric_value FROM ops.data_quality_results "
+                    "WHERE symbol = %s AND check_name = 'rows_rejected_by_cleaning'", (SYMBOL,))
+        assert cur.fetchall() == [("warn", 2)]
+
+
+def test_command_line_prints_a_summary_and_writes_the_log_file(tmp_path, monkeypatch, capsys):
+    import config.settings as settings
+
+    monkeypatch.setattr(settings, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(settings, "LOG_FILE", tmp_path / "pipeline.log")
+    monkeypatch.setattr(runner, "run_ticker", lambda symbol, full=False: {"symbol": symbol, "full": full})
+    monkeypatch.setattr(sys, "argv", ["run_one_ticker.py", "msft", "--full"])
+    runner.main()
+    assert "symbol: MSFT" in capsys.readouterr().out and (tmp_path / "pipeline.log").exists()

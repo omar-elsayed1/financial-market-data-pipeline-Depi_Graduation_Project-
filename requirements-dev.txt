@@ -1,0 +1,10 @@
+# Packages needed to run the pipeline scripts and tests on your own computer.
+# Apache Airflow is NOT listed: it runs inside Docker (see docker-compose.yml).
+requests
+python-dotenv
+pandas
+numpy
+pyyaml
+psycopg2-binary
+matplotlib
+pytest

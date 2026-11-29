@@ -1,0 +1,86 @@
+digraph ERD {
+  rankdir=LR; fontname="Helvetica"; nodesep=0.6; ranksep=1.1;
+  node [shape=plaintext, fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=10, color="#444444", arrowhead=tee, arrowtail=crow, dir=both];
+
+  raw_api_responses [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#D9C3E8" COLSPAN="2"><B>raw.api_responses</B></TD></TR>
+      <TR><TD ALIGN="LEFT"><B>PK</B> id</TD><TD ALIGN="LEFT">bigserial</TD></TR>
+      <TR><TD ALIGN="LEFT">provider</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">symbol</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">endpoint</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">request_params</TD><TD ALIGN="LEFT">jsonb</TD></TR>
+      <TR><TD ALIGN="LEFT">http_status</TD><TD ALIGN="LEFT">integer</TD></TR>
+      <TR><TD ALIGN="LEFT">payload</TD><TD ALIGN="LEFT">jsonb</TD></TR>
+      <TR><TD ALIGN="LEFT">payload_hash</TD><TD ALIGN="LEFT">text (unique with symbol)</TD></TR>
+      <TR><TD ALIGN="LEFT">fetched_at</TD><TD ALIGN="LEFT">timestamptz</TD></TR>
+    </TABLE>>];
+
+  dim_symbol [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#BFE3BF" COLSPAN="2"><B>analytics.dim_symbol</B></TD></TR>
+      <TR><TD ALIGN="LEFT"><B>PK</B> symbol_id</TD><TD ALIGN="LEFT">serial</TD></TR>
+      <TR><TD ALIGN="LEFT">symbol</TD><TD ALIGN="LEFT">text (unique)</TD></TR>
+      <TR><TD ALIGN="LEFT">name</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">exchange</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">currency</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">created_at</TD><TD ALIGN="LEFT">timestamptz</TD></TR>
+    </TABLE>>];
+
+  fact [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#BFE3BF" COLSPAN="2"><B>analytics.fact_daily_price</B></TD></TR>
+      <TR><TD ALIGN="LEFT"><B>PK, FK</B> symbol_id</TD><TD ALIGN="LEFT">integer</TD></TR>
+      <TR><TD ALIGN="LEFT"><B>PK</B> trade_date</TD><TD ALIGN="LEFT">date</TD></TR>
+      <TR><TD ALIGN="LEFT">ts_utc</TD><TD ALIGN="LEFT">timestamptz</TD></TR>
+      <TR><TD ALIGN="LEFT">open, high, low, close</TD><TD ALIGN="LEFT">numeric(18,6)</TD></TR>
+      <TR><TD ALIGN="LEFT">volume</TD><TD ALIGN="LEFT">bigint</TD></TR>
+      <TR><TD ALIGN="LEFT">daily_return</TD><TD ALIGN="LEFT">numeric(12,8)</TD></TR>
+      <TR><TD ALIGN="LEFT">ma_7, ma_30</TD><TD ALIGN="LEFT">numeric(18,6)</TD></TR>
+      <TR><TD ALIGN="LEFT">volatility_30d</TD><TD ALIGN="LEFT">numeric(12,8)</TD></TR>
+      <TR><TD ALIGN="LEFT">avg_volume_30d</TD><TD ALIGN="LEFT">numeric(20,2)</TD></TR>
+      <TR><TD ALIGN="LEFT">min_close_30d, max_close_30d</TD><TD ALIGN="LEFT">numeric(18,6)</TD></TR>
+      <TR><TD ALIGN="LEFT"><B>FK</B> source_raw_id</TD><TD ALIGN="LEFT">bigint</TD></TR>
+      <TR><TD ALIGN="LEFT">loaded_at</TD><TD ALIGN="LEFT">timestamptz</TD></TR>
+    </TABLE>>];
+
+  run_log [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#F5D9A8" COLSPAN="2"><B>ops.pipeline_run_log</B></TD></TR>
+      <TR><TD ALIGN="LEFT"><B>PK</B> run_id</TD><TD ALIGN="LEFT">bigserial</TD></TR>
+      <TR><TD ALIGN="LEFT">dag_id, task_id</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">symbol</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">status</TD><TD ALIGN="LEFT">running / success / failed</TD></TR>
+      <TR><TD ALIGN="LEFT">rows_read, rows_loaded</TD><TD ALIGN="LEFT">integer</TD></TR>
+      <TR><TD ALIGN="LEFT">started_at, finished_at</TD><TD ALIGN="LEFT">timestamptz</TD></TR>
+      <TR><TD ALIGN="LEFT">error_message</TD><TD ALIGN="LEFT">text</TD></TR>
+    </TABLE>>];
+
+  quality [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#F5D9A8" COLSPAN="2"><B>ops.data_quality_results</B></TD></TR>
+      <TR><TD ALIGN="LEFT"><B>PK</B> id</TD><TD ALIGN="LEFT">bigserial</TD></TR>
+      <TR><TD ALIGN="LEFT"><B>FK</B> run_id</TD><TD ALIGN="LEFT">bigint</TD></TR>
+      <TR><TD ALIGN="LEFT">check_name</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">symbol</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">metric_value</TD><TD ALIGN="LEFT">numeric</TD></TR>
+      <TR><TD ALIGN="LEFT">status</TD><TD ALIGN="LEFT">pass / warn / fail</TD></TR>
+      <TR><TD ALIGN="LEFT">checked_at</TD><TD ALIGN="LEFT">timestamptz</TD></TR>
+    </TABLE>>];
+
+  rejected [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#F5D9A8" COLSPAN="2"><B>ops.rejected_rows</B></TD></TR>
+      <TR><TD ALIGN="LEFT"><B>PK</B> id</TD><TD ALIGN="LEFT">bigserial</TD></TR>
+      <TR><TD ALIGN="LEFT">symbol</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">trade_date</TD><TD ALIGN="LEFT">date</TD></TR>
+      <TR><TD ALIGN="LEFT">reason</TD><TD ALIGN="LEFT">text</TD></TR>
+      <TR><TD ALIGN="LEFT">row_data</TD><TD ALIGN="LEFT">jsonb (original values)</TD></TR>
+      <TR><TD ALIGN="LEFT">detected_at</TD><TD ALIGN="LEFT">timestamptz</TD></TR>
+    </TABLE>>];
+
+  fact -> dim_symbol [label=" symbol_id\n many : 1"];
+  fact -> raw_api_responses [label=" source_raw_id\n many : 1"];
+  quality -> run_log [label=" run_id\n many : 1"];
+}
