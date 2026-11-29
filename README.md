@@ -194,10 +194,10 @@ The cleaning rules, results on the stored data, and a demonstration on deliberat
 
 | Role | Member | Main responsibilities |
 |---|---|---|
-| Ingestion | _name_ | API client, validation, retries, incremental extraction |
-| Transformation and data quality | _name_ | Cleaning rules, metrics, data-quality report |
-| Database, SQL and analytics | _name_ | Schema, loaders, ERD, analytical queries, charts |
-| Orchestration and delivery (team leader) | Omar Elsayed | Docker, Airflow DAG, integration, README |
+| Ingestion | Omar Moahmed Elsayed Youssef | API client, validation, retries, incremental extraction |
+| Transformation and data quality | Mohamed Hussain Fathallah El Abd | Cleaning rules, metrics, data-quality report |
+| Database, SQL and analytics | Moaaz Medhat Abo Koora | Schema, loaders, ERD, analytical queries, charts |
+| Orchestration and delivery (team leader) | Omar Elsayed Mokhtar Soliman | Docker, Airflow DAG, integration, README |
 
 ## 14. License
 
