@@ -101,13 +101,18 @@ monthly AS (
     SELECT symbol, month, month_end_close,
            LAG(month_end_close) OVER (PARTITION BY symbol ORDER BY month) AS prev_month_close
     FROM month_end
+),
+ranked AS (
+    SELECT symbol, month, month_end_close, prev_month_close,
+           ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY month DESC) AS month_rank
+    FROM monthly
+    WHERE prev_month_close IS NOT NULL
 )
 SELECT symbol, month, round(month_end_close, 2) AS month_end_close,
        round((month_end_close / prev_month_close - 1) * 100, 2) AS monthly_return_pct
-FROM monthly
-WHERE prev_month_close IS NOT NULL
-ORDER BY month DESC, symbol
-LIMIT 36;
+FROM ranked
+WHERE month_rank <= 36
+ORDER BY month DESC, symbol;
 
 -- Q7: What were the 5 best and 5 worst days of each stock?
 -- Two ROW_NUMBER rankings over the same partition, one ascending and one descending.

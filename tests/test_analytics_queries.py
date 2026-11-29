@@ -46,7 +46,7 @@ def load_queries() -> dict[str, str]:
     return {re.search(r"-- (Q\d+):", c).group(1): c for c in chunks}
 
 
-def random_walk_fetch(seed: int, days: int = 420):
+def random_walk_fetch(seed: int, days: int = 1100):
     rng = np.random.default_rng(seed)
     dates = pd.bdate_range("2025-01-02", periods=days)
     close = 100 * np.exp(np.cumsum(rng.normal(0.0004, 0.015, days)))
@@ -110,6 +110,12 @@ def test_latest_row_per_symbol_and_ranking_cover_every_symbol(sample_data):
     assert {r[0] for r in run("Q1")} >= set(SYMBOLS)
     ranks = [r[0] for r in run("Q4")]
     assert ranks == sorted(ranks) and ranks[0] == 1
+
+
+def test_q6_returns_up_to_36_monthly_returns_per_symbol(sample_data):
+    rows = [row for row in run("Q6") if row[0] in SYMBOLS]
+    counts = {symbol: sum(row[0] == symbol for row in rows) for symbol in SYMBOLS}
+    assert counts == {symbol: 36 for symbol in SYMBOLS}
 
 
 def test_best_and_worst_days_are_five_each_per_symbol(sample_data):
