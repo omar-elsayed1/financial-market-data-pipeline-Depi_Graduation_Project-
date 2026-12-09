@@ -188,7 +188,7 @@ The cleaning rules, results on the stored data, and a demonstration on deliberat
 - Prices returned by the API appear to be split-adjusted, so old prices are not the prices actually traded at the time.
 - Date gaps are checked against a simple calendar threshold, not an exchange holiday calendar.
 - The optional MongoDB extension (storing the original JSON documents next to the SQL tables) is not implemented. The raw JSON is already kept in PostgreSQL (`raw.api_responses`, JSONB).
-- Ideas: more tickers and intraday data, a dashboard on top of the analytics tables, alerting on failed runs.
+- Ideas: more tickers and intraday data, alerting on failed runs.
 
 ## 13. Team
 
