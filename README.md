@@ -202,3 +202,7 @@ The cleaning rules, results on the stored data, and a demonstration on deliberat
 ## 14. License
 
 MIT, see [LICENSE](LICENSE).
+
+## Power BI Dashboard
+
+The project includes a Power BI dashboard for exploring financial market data in the PostgreSQL analytics schema. The report uses Power BI visuals and DAX measures. See the [dashboard documentation](reports/power_bi/README.md) or open the [Power BI dashboard file](Market%20Data%20Pipeline.pbix).
